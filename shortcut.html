@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube to Moises</title>
+<style>
+:root{color-scheme:light dark}
+body{font:17px/1.55 system-ui,sans-serif;margin:0;padding:2rem 1.25rem}
+main{max-width:34rem;margin:auto}
+h1{font-size:clamp(1.8rem,7vw,2.8rem);margin-bottom:.7rem}
+label{display:block;margin:.8rem 0 .25rem}
+input,button{font:inherit;border:1px solid GrayText;border-radius:.6rem;padding:.65rem .8rem}
+input{box-sizing:border-box;width:100%}
+button{margin-top:1rem;cursor:pointer}
+ol{padding-left:1.7rem}
+li{padding:.2rem 0}
+li[aria-current]{font-weight:700}
+[hidden]{display:none!important}
+#error{color:light-dark(#9b1c1c,#ffb4b4)}
+</style>
+<main>
+<h1>YouTube to Moises</h1>
+<form id="setup" hidden>
+  <label for="video">YouTube link</label>
+  <input id="video" type="url" autocomplete="off" placeholder="https://youtu.be/…" required>
+  <div id="auth-fields">
+    <label for="token">API token</label>
+    <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label><input type="checkbox" id="remember" style="width:auto"> Remember token on this browser</label>
+  </div>
+  <button id="submit">Send to Moises</button>
+</form>
+<section id="progress" hidden aria-label="Job progress">
+  <p id="title"></p>
+  <ol>
+    <li data-stage="queued">Waiting for the server</li>
+    <li data-stage="downloading">Retrieving YouTube audio</li>
+    <li data-stage="converting">Converting audio to MP3</li>
+    <li data-stage="uploading">Uploading to Moises</li>
+    <li data-stage="separating">Separating stems in Moises</li>
+    <li data-stage="done">Ready in Moises</li>
+  </ol>
+  <p id="status" role="status"></p>
+  <button id="refresh" type="button" hidden>Reconnect to job</button>
+</section>
+<p id="error" role="alert"></p>
+<noscript>Enable JavaScript to use this job tracker.</noscript>
+</main>
+<script>
+const form = document.querySelector('#setup');
+const video = document.querySelector('#video');
+const tokenInput = document.querySelector('#token');
+const progress = document.querySelector('#progress');
+const submitButton = document.querySelector('#submit');
+const refreshButton = document.querySelector('#refresh');
+const errorText = document.querySelector('#error');
+const authFields = document.querySelector('#auth-fields');
+const rows = [...document.querySelectorAll('[data-stage]')];
+let fragment;
+try { fragment = decodeURIComponent(location.hash.slice(1)); }
+catch { fragment = location.hash.slice(1); }
+let job = /^job=([a-f0-9]{32})$/.exec(fragment)?.[1];
+let token = '';
+try { token = localStorage.getItem('moises-api-token') || ''; } catch {}
+if (!job && /^https:\/\//i.test(fragment)) video.value = fragment;
+if (job) {
+  video.required = false;
+  video.hidden = true;
+  document.querySelector('label[for="video"]').hidden = true;
+  submitButton.textContent = 'Open job';
+}
+
+async function request(path, data) {
+  const response = await fetch(path, {
+    method: data ? 'POST' : 'GET', cache: 'no-store',
+    headers: {'Authorization': 'Bearer ' + token, ...(data ? {'Content-Type':'application/json'} : {})},
+    ...(data ? {body:JSON.stringify(data)} : {})
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(typeof result.detail === 'string' ? result.detail : 'The server rejected the request.');
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function render(result) {
+  progress.hidden = false;
+  document.querySelector('#title').textContent = result.title || '';
+  const failed = result.stage === 'failed';
+  const step = failed ? result.failed_step : result.stage;
+  const index = rows.findIndex(row => row.dataset.stage === step);
+  rows.forEach((row, i) => {
+    const label = row.dataset.label ||= row.textContent;
+    row.textContent = i < index ? '✓ ' + label : label;
+    if (i === index) row.setAttribute('aria-current', 'step');
+    else row.removeAttribute('aria-current');
+  });
+  document.querySelector('#status').textContent = failed
+    ? 'Stopped at ' + (rows[index]?.dataset.label || 'an unknown step') + '. ' + result.error
+    : result.message;
+}
+
+async function run() {
+  errorText.textContent = '';
+  refreshButton.hidden = true;
+  submitButton.disabled = true;
+  try {
+    let result = job ? await request('/jobs/' + job) : await request('/jobs', {url:video.value.trim()});
+    job = result.id;
+    if (document.querySelector('#remember').checked) {
+      try { localStorage.setItem('moises-api-token', token); } catch {}
+    }
+    history.replaceState(null, '', '#job=' + job);
+    form.hidden = true;
+    for (;;) {
+      render(result);
+      if (['done', 'failed'].includes(result.stage)) break;
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      result = await request('/jobs/' + job);
+    }
+  } catch (error) {
+    errorText.textContent = error.message;
+    if (error.status === 401) {
+      try { localStorage.removeItem('moises-api-token'); } catch {}
+      token = '';
+    }
+    authFields.hidden = Boolean(token);
+    form.hidden = Boolean(job && token);
+    refreshButton.hidden = !(job && token);
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+authFields.hidden = Boolean(token);
+form.hidden = false;
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  token ||= tokenInput.value.trim();
+  if (token) run();
+  else errorText.textContent = 'Enter the API token from the server.';
+});
+refreshButton.addEventListener('click', run);
+if (token && (job || video.value)) run();
+</script>
+</html>

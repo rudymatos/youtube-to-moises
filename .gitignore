@@ -1,0 +1,13 @@
+__pycache__/
+.venv/
+runtime/
+moises-profile/
+api-token
+bind.env
+jobs.sqlite3*
+*.shortcut
+*.mp3
+*.wav
+.DS_Store
+.env
+moises.env

@@ -1,0 +1,18 @@
+[Unit]
+Description=Private YouTube MP3 conversion API
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/youtube-mp3-api
+EnvironmentFile=%h/.local/share/youtube-mp3-api/bind.env
+EnvironmentFile=-%h/.local/share/youtube-mp3-api/moises.env
+ExecStart=%h/.local/share/youtube-mp3-api/.venv/bin/python -m uvicorn app:app --host ${API_HOST} --port 8765 --no-proxy-headers
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
