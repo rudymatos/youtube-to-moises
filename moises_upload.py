@@ -21,7 +21,7 @@ def configured_instruments():
     return stems
 
 
-def upload(page, path):
+def upload(page, title, path=None):
     instruments = configured_instruments()
     page.goto("https://studio.moises.ai/", wait_until="domcontentloaded")
     play = exact_control(page, '[role="button"]', "Play")
@@ -33,7 +33,7 @@ def upload(page, path):
 
     def track():
         return page.locator("button").filter(
-            has=page.get_by_text(path.stem, exact=True)
+            has=page.get_by_text(title, exact=True)
         ).filter(visible=True)
 
     add = exact_control(page, "button", "Add")
@@ -42,6 +42,8 @@ def upload(page, path):
     if song.count() > 1:
         raise RuntimeError("Multiple tracks matched this job title.")
     if not song.count():
+        if path is None:
+            raise RuntimeError("The existing Moises song was not found.")
         add.click()
         page.locator('input[type="file"]').set_input_files(path)
         exact_control(page, "button", "Continue").click()
@@ -54,8 +56,9 @@ def upload(page, path):
 
 def main():
     login = sys.argv[1:] == ["--login"]
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: moises_upload.py --login | FILE.mp3")
+    existing = len(sys.argv) == 3 and sys.argv[1] == "--existing-title"
+    if len(sys.argv) != 2 and not existing:
+        raise SystemExit("Usage: moises_upload.py --login | FILE.mp3 | --existing-title TITLE")
     if login:
         PROFILE.mkdir(mode=0o700, exist_ok=True)
     elif not PROFILE.is_dir():
@@ -76,7 +79,8 @@ def main():
                     exact_control(page, "button", "Add").wait_for()
                     print("Moises session saved.")
                 else:
-                    upload(page, Path(sys.argv[1]).resolve(strict=True))
+                    path = None if existing else Path(sys.argv[1]).resolve(strict=True)
+                    upload(page, sys.argv[2] if existing else path.stem, path)
             finally:
                 context.close()
 
