@@ -2,6 +2,7 @@
 Description=Check the saved Moises session every 12 hours
 
 [Timer]
+OnStartupSec=10min
 OnCalendar=*-*-* 00,12:00:00 UTC
 Persistent=true
 

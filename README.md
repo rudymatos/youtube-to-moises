@@ -101,7 +101,7 @@ systemctl --user list-timers moises-session-check.timer
 journalctl --user -u moises-session-check.service -n 20 --no-pager
 ```
 
-The visitor opens the library and closes the browser. It skips the check if an upload or sign-in is using the profile. Visits may help keep the session active. If Moises expires it anyway, sign in again using the viewer. To turn off the visits, run `systemctl --user disable --now moises-session-check.timer`.
+With user lingering enabled in step 2, the timer starts at boot before you sign in. It also runs a check 10 minutes after the systemd user manager starts. The check opens the library and closes the browser. It skips the check if an upload or sign-in is using the profile. Visits may help keep the session active. If Moises expires it anyway, sign in again using the viewer. To turn off the visits, run `systemctl --user disable --now moises-session-check.timer`.
 
 ### Stem selection
 
