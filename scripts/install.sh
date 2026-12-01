@@ -45,7 +45,7 @@ if systemctl --user is-active --quiet youtube-mp3-api.service; then
 fi
 
 install -d -m 700 "$install_dir" "$install_dir/runtime"
-install -m 600 "$source_dir"/{app.py,jobs.py,moises_upload.py,moises_ui.py,shortcut.html,requirements.txt} "$install_dir/"
+install -m 600 "$source_dir"/{app.py,jobs.py,moises_upload.py,moises_ui.py,session_check.py,shortcut.html,requirements.txt} "$install_dir/"
 install -m 700 "$source_dir/scripts/login.sh" "$install_dir/login.sh"
 cd "$install_dir"
 python3 -m venv .venv
@@ -65,7 +65,8 @@ test -s api-token || .venv/bin/python -c 'import secrets; print(secrets.token_ur
 chmod 600 api-token
 printf 'API_HOST=%s\nAPI_PORT=%s\n' "$bind_host" "$bind_port" > bind.env
 install -d "$HOME/.config/systemd/user"
-install -m 600 "$source_dir/youtube-mp3-api.service" "$HOME/.config/systemd/user/"
+install -m 600 "$source_dir"/{youtube-mp3-api.service,moises-session-check.service,moises-session-check.timer} \
+    "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now youtube-mp3-api.service
 for _ in 1 2 3 4 5 6; do

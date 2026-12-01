@@ -1,0 +1,12 @@
+[Unit]
+Description=Open the Moises library using the saved browser session
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/youtube-mp3-api
+ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" %h/.local/share/youtube-mp3-api/.venv/bin/python -u %h/.local/share/youtube-mp3-api/session_check.py
+TimeoutStartSec=90
+SuccessExitStatus=75
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

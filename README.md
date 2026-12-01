@@ -90,6 +90,19 @@ Open `http://127.0.0.1:16080/vnc.html?autoconnect=1` on the desktop. Use **Conne
 
 The server-side viewer listens on a temporary Unix socket within a private directory. The SSH connection carries the display to your desktop. Chromium stores the signed-in session under `~/.local/share/youtube-mp3-api/moises-profile`; protect that directory as you would your account. Repeat this step when Moises expires the session.
 
+### Optional session check
+
+After signing in, enable the user timer if you want Ubuntu to visit the Moises library every 12 hours using the saved Chromium profile:
+
+```sh
+systemctl --user enable --now moises-session-check.timer
+systemctl --user start moises-session-check.service
+systemctl --user list-timers moises-session-check.timer
+journalctl --user -u moises-session-check.service -n 20 --no-pager
+```
+
+The visitor opens the library and closes the browser. It skips the check if an upload or sign-in is using the profile. Visits may help keep the session active. If Moises expires it anyway, sign in again using the viewer. To turn off the visits, run `systemctl --user disable --now moises-session-check.timer`.
+
 ### Stem selection
 
 Premium defaults to five selected instruments plus **Other**. To use a smaller plan or change the instruments, set the exact button labels from your Moises mixer in `~/.local/share/youtube-mp3-api/moises.env`. For the standard four-track Free mix:
