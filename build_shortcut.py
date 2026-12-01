@@ -8,14 +8,25 @@ from uuid import uuid4
 
 parser = argparse.ArgumentParser()
 parser.add_argument("output", type=Path)
-parser.add_argument("--server", required=True, help="Private API origin, e.g. http://100.64.0.42:8765")
+parser.add_argument("--server", help="Prefill the API origin and skip the import question")
 args = parser.parse_args()
-origin = urlsplit(args.server)
-if (origin.scheme not in {"http", "https"} or not origin.hostname or origin.username
-        or origin.password or origin.path not in {"", "/"} or origin.query or origin.fragment):
-    parser.error("--server must be an HTTP(S) origin without a path or credentials")
+if args.server:
+    origin = urlsplit(args.server)
+    if (origin.scheme not in {"http", "https"} or not origin.hostname or origin.username
+            or origin.password or origin.path not in {"", "/"} or origin.query or origin.fragment):
+        parser.error("--server must be an HTTP(S) origin without a path or credentials")
+
+server_id = str(uuid4()).upper()
 text_id = str(uuid4()).upper()
-prefix = args.server.rstrip("/") + "/shortcut/#"
+separator = "/shortcut/#"
+server_value = args.server.rstrip("/") if args.server else ""
+questions = [] if args.server else [{
+    "ActionIndex": 0,
+    "Category": "Parameter",
+    "ParameterKey": "WFTextActionText",
+    "DefaultValue": "",
+    "Text": "Enter your server URL, including http:// or https:// and any port. Omit the trailing slash and /shortcut/.",
+}]
 workflow = {
     "WFWorkflowName": "YouTube to Moises",
     "WFWorkflowClientVersion": "4018.0.4",
@@ -30,8 +41,15 @@ workflow = {
     "WFWorkflowHasShortcutInputVariables": True,
     "WFWorkflowInputContentItemClasses": ["WFURLContentItem", "WFStringContentItem"],
     "WFWorkflowOutputContentItemClasses": [],
-    "WFWorkflowImportQuestions": [],
+    "WFWorkflowImportQuestions": questions,
     "WFWorkflowActions": [
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
+            "WFWorkflowActionParameters": {
+                "UUID": server_id,
+                "WFTextActionText": server_value,
+            },
+        },
         {
             "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
             "WFWorkflowActionParameters": {
@@ -39,9 +57,12 @@ workflow = {
                 "WFTextActionText": {
                     "WFSerializationType": "WFTextTokenString",
                     "Value": {
-                        "string": prefix + "\ufffc",
+                        "string": "\ufffc" + separator + "\ufffc",
                         "attachmentsByRange": {
-                            "{" + str(len(prefix.encode("utf-16-le")) // 2) + ", 1}": {"Type": "ExtensionInput"},
+                            "{0, 1}": {
+                                "Type": "ActionOutput", "OutputName": "Text", "OutputUUID": server_id,
+                            },
+                            "{" + str(len(separator) + 1) + ", 1}": {"Type": "ExtensionInput"},
                         },
                     },
                 },

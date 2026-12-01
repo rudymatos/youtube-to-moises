@@ -14,11 +14,21 @@ This is an independent project. It uses Playwright to operate the Moises website
 
 For a small VM, start with 2 vCPUs, 4 GB of RAM, and 15 GB of free disk as a starting estimate. The supplied installer targets Ubuntu 24.04 on x86-64. The workflow was tested on a headless Ubuntu home server. Provider-specific deployment and ARM builds need their own validation.
 
-You also need a Moises account and access to the stem options you plan to select. Install [Tailscale](https://tailscale.com/docs/install) on the Ubuntu server and on each device that will use the shortcut. Put them on the same tailnet. For a cloud server, use the provider’s initial SSH instructions, then follow [Tailscale’s VM guide](https://tailscale.com/docs/how-to/connect-ssh-linux-vm). Port 8765 and the sign-in viewer need no public firewall rule.
+You also need a Moises account and access to the stem options you plan to select. Pick a way for your Mac and iPhone to reach the server:
+
+| Connection | Bind the service to | Use this URL in Shortcuts |
+| --- | --- | --- |
+| Home LAN | The server’s LAN IP. Reserve that IP or use stable DNS. | The LAN hostname or IP and your selected port. |
+| Tailscale or another private VPN | An IP assigned to the server’s VPN interface. | The VPN hostname or IP and your selected port. |
+| Private HTTPS reverse proxy | Loopback if the proxy runs on the same server. | The proxy’s HTTPS origin with its trusted certificate. Forward the root path to the API and preserve the authorization header. |
+
+The bind address is a local IP on Ubuntu. The Shortcut URL is the address your Apple devices can reach. It may use a hostname, a different port, or HTTPS, depending on your network. Neither has to match anyone else’s setup.
+
+For Tailscale, install its client on Ubuntu and your Apple devices. Follow [Tailscale’s Linux setup](https://tailscale.com/docs/install/linux) and [VM guide](https://tailscale.com/docs/how-to/connect-ssh-linux-vm) if applicable. For LAN access, clients need to be on the same network or a routed network that can reach it. Use a private network or access-controlled proxy. Keep the API’s raw HTTP port and the sign-in viewer off the public internet.
 
 ## 2. Install the server
 
-SSH into Ubuntu as a regular user with sudo access. Install Tailscale using its [Linux instructions](https://tailscale.com/docs/install/linux) and run `sudo tailscale up` if the host has not joined your tailnet yet. Then install the Ubuntu packages:
+SSH into Ubuntu as a regular user with sudo access. Install the Ubuntu packages:
 
 ```sh
 sudo apt-get update
@@ -32,20 +42,31 @@ sudo apt-get install -y --no-install-recommends \
 
 git clone https://github.com/rudymatos/youtube-to-moises.git
 cd youtube-to-moises
-./scripts/install.sh
-sudo loginctl enable-linger "$USER"
 ```
 
-The installer makes a user service, a Python virtual environment, and a local API token. It installs Playwright Chromium and a checksum-pinned Node.js runtime for yt-dlp. FFmpeg comes from the installed Python wheel. The user service listens on the server’s Tailscale IPv4 address. Lingering starts it at boot and keeps it running after SSH disconnects.
-
-Check the service from Ubuntu:
+Then run the installer using the address and port you chose. These are separate examples. Run one:
 
 ```sh
-systemctl --user status youtube-mp3-api.service
-curl -fsS "http://$(tailscale ip -4):8765/health"
+# Tailscale, using its assigned IPv4 address
+API_HOST="$(tailscale ip -4)" API_PORT=8765 ./scripts/install.sh
+
+# LAN or other private VPN, substituting an IP assigned to this server
+API_HOST="$SERVER_PRIVATE_IP" API_PORT=8080 ./scripts/install.sh
+
+# Loopback, for a reverse proxy on this server
+./scripts/install.sh
 ```
 
-Expect `{"status":"ok"}`. Check that the same URL is reachable from the Mac or iPhone while Tailscale is connected. Substitute the actual address printed by `tailscale ip -4` on Ubuntu.
+Set `SERVER_PRIVATE_IP` to your actual interface IP before using the LAN command. On a fresh install, omitting the settings binds to `127.0.0.1:8765`. The port can be any available unprivileged port. With a remote IPv6 address, enclose it in brackets when writing the client URL. HTTPS terminates at your proxy if you use one.
+
+The installer makes a user service, a Python virtual environment, and a local API token. It installs Playwright Chromium and a checksum-pinned Node.js runtime for yt-dlp. FFmpeg comes from the installed Python wheel. To run it at boot and keep it alive after logout:
+
+```sh
+sudo loginctl enable-linger "$USER"
+systemctl --user status youtube-mp3-api.service
+```
+
+The installer prints its local tracker URL. On your Mac or iPhone, open your own client-facing URL with `/health` appended and expect `{"status":"ok"}`. For a proxy, use its HTTPS address. If you used loopback, test from Ubuntu until the proxy is configured.
 
 ## 3. Sign in to Moises once
 
@@ -56,13 +77,14 @@ cd ~/.local/share/youtube-mp3-api
 ./login.sh
 ```
 
-Leave that terminal open and copy the **Remote viewer socket** it prints. In a second terminal on your Mac or other desktop, replace the example socket path, user, and address below:
+Leave that terminal open and copy the **Remote viewer socket** it prints. In a second terminal on a desktop, use your SSH login target and the actual socket path:
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:16080:/run/user/1000/moises-login.EXAMPLE/web.sock \
-  ubuntu@100.64.0.42
+  -L "127.0.0.1:16080:$REMOTE_VIEWER_SOCKET" "$SSH_TARGET"
 ```
+
+Set `REMOTE_VIEWER_SOCKET` to the printed path and `SSH_TARGET` to your usual SSH target, such as a configured SSH alias or your own `user@host`. If local port 16080 is in use, choose a different local port and use it in the next step.
 
 Open `http://127.0.0.1:16080/vnc.html?autoconnect=1` on the desktop. Use **Connect** if the viewer does not connect automatically. Chromium is running inside a virtual display on Ubuntu. Sign in with your normal Moises method, complete any verification, click **Play**, and wait for **Add**. Return to the Ubuntu terminal and press Enter to save the session and close the viewer. Stop the second SSH command with Ctrl-C.
 
@@ -81,7 +103,7 @@ Choose settings your account and the website allow. The workflow checks that Moi
 
 ## 4. Test the browser tracker
 
-From a device on your tailnet, open `http://100.64.0.42:8765/shortcut/`, substituting your server address. Read your token privately on Ubuntu:
+From a device that can reach your server, open your client-facing URL with `/shortcut/` appended. Read your token privately on Ubuntu:
 
 ```sh
 cat ~/.local/share/youtube-mp3-api/api-token
@@ -93,23 +115,29 @@ The job URL contains the job ID. You can bookmark it, or open it on another devi
 
 ## 5. Install the Apple Shortcut
 
-### Build and sign on macOS
+### Download the signed shortcut
 
-Clone this repo or download its source ZIP on the Mac. Install Python 3 if needed. Substitute the Ubuntu server’s actual Tailscale IP:
+[Download YouTube to Moises.shortcut](https://github.com/rudymatos/youtube-to-moises/releases/latest/download/YouTube-to-Moises.shortcut) and open it in Apple Shortcuts on your Mac or iPhone. At import, enter the client-facing **server URL** from step 2, including `http://` or `https://` and any nondefault port. Leave off the trailing slash and `/shortcut/`.
+
+To switch servers later, open the shortcut in the editor and replace the URL in its **first Text action**. You can duplicate the shortcut and give each copy a different URL. The file contains no preconfigured host or token. Enter your token in the tracker for whichever server you use.
+
+### Build and sign your own copy on macOS
+
+Clone this repo or download its source ZIP. Install Python 3 if needed. The builder prompts for an address at import by default. Pass `--server "$SERVER_ORIGIN"` to prefill your own URL instead.
 
 ```sh
-python3 build_shortcut.py --server http://100.64.0.42:8765 "YouTube to Moises unsigned.shortcut"
+python3 build_shortcut.py "YouTube to Moises unsigned.shortcut"
 shortcuts sign --mode anyone --input "YouTube to Moises unsigned.shortcut" \
-  --output "YouTube to Moises.shortcut"
+  --output "YouTube-to-Moises.shortcut"
 ```
 
-[Apple’s signing service](https://support.apple.com/guide/shortcuts-mac/apd455c82f02/mac) receives the shortcut to validate it. The generated file contains the tracker address and no API token. Open the **signed** file in Shortcuts. If Shortcuts syncs through iCloud, it should appear on your iPhone. Otherwise, AirDrop the signed file to the iPhone and open it there.
+[Apple’s signing service](https://support.apple.com/guide/shortcuts-mac/apd455c82f02/mac) receives a copy for validation. The shortcut contains no API token. If Shortcuts syncs through iCloud, it should appear on your iPhone. You can also AirDrop the signed file and open it there.
 
 ### Build with the Shortcuts editor on iPhone or Mac
 
 If you prefer to create it directly, add these two actions:
 
-1. **Text**. Enter `http://100.64.0.42:8765/shortcut/#` using your server address, then insert the **Shortcut Input** variable immediately after the `#`.
+1. **Text**. Enter your client-facing server URL followed by `/shortcut/#`, then insert the **Shortcut Input** variable immediately after the `#`.
 2. **Open URLs**. Use the output of **Text** as its input.
 
 Name it **YouTube to Moises**. In the shortcut’s Details enable **Show in Share Sheet**. Set accepted inputs to **URLs** and **Text**. The browser tracker also works as a bookmark if you want to paste links manually.
@@ -138,7 +166,7 @@ Supported bitrates are 128, 192, 256, and 320 kbps. The default is 320. The serv
 
 | Symptom | What to check |
 | --- | --- |
-| Tracker is unreachable | Both devices must be on the same tailnet. Check `tailscale ip -4`, service health, and the tailnet policy for TCP 8765. |
+| Tracker is unreachable | Check the server URL, health endpoint, and the firewall or policy for your chosen host and port. Check the tailnet only if you use Tailscale. |
 | The viewer is blank or unreachable | Keep the Ubuntu login helper and SSH port forward open. Use the current logged socket path. On cloud hosts verify that SSH stream-local forwarding is allowed. |
 | Invalid API token | Copy the token from the Ubuntu install directory. Keep it out of URLs and public logs. |
 | Download failed | Try a permitted public video. Some videos or cloud networks receive YouTube restrictions or verification prompts. Inspect the service logs for the actual extractor error. |
@@ -153,7 +181,7 @@ systemctl --user status youtube-mp3-api.service
 journalctl --user -u youtube-mp3-api.service -n 50
 ```
 
-To upgrade the code, wait for active jobs to finish, stop the service with `systemctl --user stop youtube-mp3-api.service`, pull the new commit in the cloned repo, then rerun `./scripts/install.sh`. The installer preserves the token, browser profile, custom preset, and SQLite database in the install directory. To rotate the API token, generate a replacement with Python’s `secrets.token_urlsafe(32)` as the service owner, keep the file mode at `600`, restart the service, and update each browser’s saved token.
+To upgrade the code, wait for active jobs to finish, stop the service with `systemctl --user stop youtube-mp3-api.service`, pull the new commit in the cloned repo, then rerun `./scripts/install.sh`. The installer preserves the token, browser profile, custom preset, bind address, port, and SQLite database. To change the bind settings, pass new `API_HOST` and `API_PORT` values when reinstalling after stopping the service. Update the Shortcut URL if the client-facing address changes. To rotate the API token, generate a replacement with Python’s `secrets.token_urlsafe(32)` as the service owner, keep the file mode at `600`, restart the service, and update each browser’s saved token.
 
 To disable the service, run `systemctl --user disable --now youtube-mp3-api.service`. The state directory remains available for backup or removal by the server owner.
 

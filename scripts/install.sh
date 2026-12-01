@@ -9,15 +9,36 @@ test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64 || {
     exit 1
 }
 test "$(id -u)" -ne 0 || { echo "Run this installer as your regular Ubuntu user." >&2; exit 1; }
-for dependency in python3 xvfb-run xauth x11vnc tailscale curl xz; do
+for dependency in python3 xvfb-run xauth x11vnc curl xz; do
     command -v "$dependency" >/dev/null || {
         echo "Missing dependency: $dependency. See the README." >&2
         exit 1
     }
 done
 test -r /usr/share/novnc/vnc.html || { echo "Install the Ubuntu novnc package first." >&2; exit 1; }
-bind_host=$(tailscale ip -4)
-test -n "$bind_host" || { echo "Connect this server to Tailscale before installing." >&2; exit 1; }
+# Preserve settings on upgrade unless the installer is given explicit overrides.
+previous_host=""
+previous_port=""
+if [[ -f "$install_dir/bind.env" ]]; then
+    previous_host=$(sed -n 's/^API_HOST=//p' "$install_dir/bind.env")
+    previous_port=$(sed -n 's/^API_PORT=//p' "$install_dir/bind.env")
+fi
+candidate_host=${API_HOST:-${previous_host:-127.0.0.1}}
+candidate_port=${API_PORT:-${previous_port:-8765}}
+bind_host=$(python3 -c 'import ipaddress,sys; print(ipaddress.ip_address(sys.argv[1]))' "$candidate_host")
+bind_port=$(python3 -c '
+import sys
+port = int(sys.argv[1])
+if not 1024 <= port <= 65535:
+    sys.exit("API_PORT must be from 1024 to 65535 for this user service.")
+print(port)
+' "$candidate_port")
+health_host="$bind_host"
+if [[ "$bind_host" == *:* ]]; then health_host="[$bind_host]"; fi
+if [[ "$bind_host" == "0.0.0.0" || "$bind_host" == "::" ]]; then
+    echo "Choose a specific local interface address or loopback for a private reverse proxy." >&2
+    exit 1
+fi
 if systemctl --user is-active --quiet youtube-mp3-api.service; then
     echo "The API is already running. Follow the README update procedure before reinstalling." >&2
     exit 1
@@ -42,14 +63,14 @@ if [[ ! -x runtime/node ]]; then
 fi
 test -s api-token || .venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(32))' > api-token
 chmod 600 api-token
-printf 'API_HOST=%s\n' "$bind_host" > bind.env
+printf 'API_HOST=%s\nAPI_PORT=%s\n' "$bind_host" "$bind_port" > bind.env
 install -d "$HOME/.config/systemd/user"
 install -m 600 "$source_dir/youtube-mp3-api.service" "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now youtube-mp3-api.service
 for _ in 1 2 3 4 5 6; do
-    if curl --fail --silent --max-time 2 "http://$bind_host:8765/health"; then
-        printf '\nTracker: http://%s:8765/shortcut/\n' "$bind_host"
+    if curl --fail --silent --max-time 2 "http://$health_host:$bind_port/health"; then
+        printf '\nLocal tracker: http://%s:%s/shortcut/\n' "$health_host" "$bind_port"
         exit 0
     fi
     sleep 1
